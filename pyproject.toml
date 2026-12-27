@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ephios-home"
+version = "0.1.0"
+description = "Home dashboard plugin for ephios with readiness level status, upcoming events, and customizable action shortcuts."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [{ name = "Laksevåg Røde Kors" }]
+dependencies = [
+    "ephios>=0.27.0",
+]
+
+[project.entry-points."ephios.plugins"]
+ephios_home = "ephios_home.apps.PluginApp"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ephios_home"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "ephios.settings"
+testpaths = ["tests"]
