@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 from django.contrib.auth.models import Group
+from django.contrib.staticfiles import finders
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -22,13 +23,12 @@ from ephios.core.signals import HTML_HOMEPAGE_INFO, insert_html
 from ephios.plugins.pages.models import Page
 
 from ephios_home.dynamic_preferences_registry import READINESS_LEVELS
-from ephios_home.signals import HOME, buttons_for, page_buttons, provide_home_view
 
 from .conftest import enabled_plugins, readiness_level
 
 
 class PluginRegistrationTests(TestCase):
-    def test_plugin_is_visible_and_toggleable_in_instance_settings(self):
+    def test_plugin_is_visible_and_toggleable_in_general_settings(self):
         plugin = next(p for p in get_all_plugins() if p.module == "ephios_home")
         self.assertTrue(getattr(plugin, "visible", True))
         self.assertFalse(getattr(plugin, "force_enabled", False))
@@ -46,9 +46,173 @@ class PluginRegistrationTests(TestCase):
         self.assertContains(response, "Home Page")
         self.assertContains(response, "Readiness level")
 
-    def test_provide_home_view_returns_view_callable(self):
-        self.assertIs(provide_home_view(sender=None, request=None), HOME)
-        self.assertTrue(callable(HOME))
+    def test_readiness_level_can_be_changed_in_general_settings(self):
+        staff = UserProfile.objects.create(
+            email="admin@example.test", display_name="Admin", is_staff=True
+        )
+        self.client.force_login(staff)
+        preferences = global_preferences_registry.manager()
+        self.assertEqual(preferences["general__readiness_level"], "white")
+
+        response = self.client.post(
+            reverse("core:settings_instance"),
+            {
+                "general__organization_name": preferences["general__organization_name"],
+                "general__enabled_plugins": list(preferences["general__enabled_plugins"]),
+                "general__readiness_level": "orange",
+            },
+        )
+        self.assertRedirects(response, reverse("core:settings_instance"))
+        self.assertEqual(
+            global_preferences_registry.manager()["general__readiness_level"],
+            "orange",
+        )
+
+
+class HeadStylesheetTests(TestCase):
+    def setUp(self):
+        self.user = UserProfile.objects.create(email="member@example.test", display_name="Member")
+        self.client.force_login(self.user)
+
+    def test_readiness_stylesheet_is_discoverable_and_injected_via_html_head(self):
+        self.assertIsNotNone(finders.find("home/readiness.css"))
+
+        for url_name in ("core:home", "home:home"):
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(
+                    response, '<link rel="stylesheet" href="/static/home/readiness.css">'
+                )
+                self.assertNotContains(response, ".alert-orange")
+                self.assertNotContains(response, ".text-bg-orange")
+
+    def test_disabled_plugin_does_not_inject_head_stylesheet(self):
+        with enabled_plugins(
+            "ephios.plugins.baseshiftstructures",
+            "ephios.plugins.basesignupflows",
+            "ephios.plugins.pages",
+        ):
+            response = self.client.get(reverse("core:home"))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, "home/readiness.css")
+
+
+class StockHomepageIntegrationTests(TestCase):
+    def setUp(self):
+        self.user = UserProfile.objects.create(email="member@example.test", display_name="Member")
+        self.client.force_login(self.user)
+
+    def test_navbar_links_to_home_dashboard_without_non_stock_keys(self):
+        stock_response = self.client.get(reverse("core:home"))
+        self.assertEqual(stock_response.status_code, 200)
+        self.assertContains(stock_response, f'href="{reverse("home:home")}"')
+        self.assertContains(stock_response, "Dashboard")
+
+        nav_on_stock = [
+            item for item in stock_response.context["nav"] if item["url"] == reverse("home:home")
+        ]
+        self.assertEqual(len(nav_on_stock), 1)
+        self.assertFalse(nav_on_stock[0]["active"])
+        self.assertNotIn("sort", nav_on_stock[0])
+
+        dashboard_response = self.client.get(reverse("home:home"))
+        nav_on_home = [
+            item
+            for item in dashboard_response.context["nav"]
+            if item["url"] == reverse("home:home")
+        ]
+        self.assertEqual(len(nav_on_home), 1)
+        self.assertTrue(nav_on_home[0]["active"])
+        self.assertNotIn("sort", nav_on_home[0])
+
+    def test_stock_homepage_renders_readiness_upcoming_events_and_shortcuts(self):
+        # Default white readiness: shows upcoming events card and shortcuts, no readiness alert.
+        response = self.client.get(reverse("core:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Upcoming events")
+        self.assertContains(response, "Quick shortcuts")
+        self.assertContains(response, "Open dashboard")
+        self.assertContains(response, f'href="{reverse("home:home")}"')
+        self.assertContains(response, f'href="{reverse("core:event_list")}"')
+        self.assertContains(response, f'href="{reverse("core:workinghours_own")}"')
+        for level in READINESS_LEVELS.values():
+            self.assertNotContains(response, str(level["title"]))
+
+        # Active readiness levels render banner + badge + meaning on both stock / and /home/.
+        for key, meta in READINESS_LEVELS.items():
+            with self.subTest(readiness=key), readiness_level(key):
+                for url_name in ("core:home", "home:home"):
+                    page = self.client.get(reverse(url_name))
+                    self.assertContains(page, str(meta["title"]))
+                    self.assertContains(page, str(meta["meaning"]))
+                    self.assertContains(page, f'alert-{meta["color"]}')
+                    self.assertContains(page, f'text-bg-{meta["color"]}')
+
+    def test_shortcuts_respect_user_permissions_and_enabled_plugins(self):
+        # Plain member sees basic shortcuts only.
+        response = self.client.get(reverse("core:home"))
+        self.assertContains(response, f'href="{reverse("core:event_list")}"')
+        self.assertNotContains(response, f'href="{reverse("core:userprofile_list")}"')
+        self.assertNotContains(response, f'href="{reverse("core:group_list")}"')
+        self.assertNotContains(response, f'href="{reverse("files:document_list")}"')
+        self.assertNotContains(response, f'href="{reverse("core:settings_instance")}"')
+
+        # Grant permissions -> corresponding shortcuts appear.
+        assign_perm("core.view_userprofile", self.user)
+        assign_perm("auth.view_group", self.user)
+        assign_perm("files.add_document", self.user)
+        self.user.is_staff = True
+        self.user.save()
+
+        with enabled_plugins(
+            "ephios.plugins.baseshiftstructures",
+            "ephios.plugins.basesignupflows",
+            "ephios.plugins.files",
+            "ephios.plugins.pages",
+            "ephios_home",
+        ):
+            response = self.client.get(reverse("core:home"))
+            self.assertContains(response, f'href="{reverse("core:userprofile_list")}"')
+            self.assertContains(response, f'href="{reverse("core:group_list")}"')
+            self.assertContains(response, f'href="{reverse("files:document_list")}"')
+            self.assertContains(response, f'href="{reverse("core:settings_instance")}"')
+
+        # Disabling files plugin hides Files shortcut even when user has files.add_document.
+        with enabled_plugins(
+            "ephios.plugins.baseshiftstructures",
+            "ephios.plugins.basesignupflows",
+            "ephios.plugins.pages",
+            "ephios_home",
+        ):
+            response = self.client.get(reverse("core:home"))
+            self.assertNotContains(response, f'href="{reverse("files:document_list")}"')
+
+    def test_changelog_only_shown_when_pages_enabled_and_page_exists(self):
+        # No changelog page yet -> must not render a 404 link on / or /home/.
+        for url_name in ("core:home", "home:home"):
+            response = self.client.get(reverse(url_name))
+            self.assertNotContains(response, "Changelog")
+            self.assertNotContains(response, "/page/changelog/")
+
+        # Create changelog page -> link appears on both / and /home/ and resolves cleanly.
+        Page.objects.create(title="Changelog", slug="changelog", content="Release notes")
+        for url_name in ("core:home", "home:home"):
+            response = self.client.get(reverse(url_name))
+            self.assertContains(response, "Changelog")
+            self.assertContains(response, "/page/changelog/")
+        self.assertEqual(self.client.get("/page/changelog/").status_code, 200)
+
+        # Disable pages plugin -> changelog link disappears again on both / and /home/.
+        with enabled_plugins(
+            "ephios.plugins.baseshiftstructures",
+            "ephios.plugins.basesignupflows",
+            "ephios_home",
+        ):
+            for url_name in ("core:home", "home:home"):
+                response = self.client.get(reverse(url_name))
+                self.assertNotContains(response, "Changelog")
+                self.assertNotContains(response, "/page/changelog/")
 
 
 class HomeViewTests(TestCase):
@@ -63,6 +227,7 @@ class HomeViewTests(TestCase):
         self.assertNotContains(response, "Welcome to")
         self.assertNotContains(response, "Changelog")
         self.assertNotContains(response, "Open dashboard")
+        self.assertContains(response, "Quick shortcuts")
 
     def test_anonymous_redirects_to_login(self):
         self.client.logout()
@@ -71,10 +236,13 @@ class HomeViewTests(TestCase):
         self.assertIn("/accounts/login/", response["Location"])
 
     def test_disabled_plugin_redirects_home_and_hides_stock_hooks(self):
-        with enabled_plugins(
-            "ephios.plugins.baseshiftstructures",
-            "ephios.plugins.basesignupflows",
-            "ephios.plugins.pages",
+        with (
+            enabled_plugins(
+                "ephios.plugins.baseshiftstructures",
+                "ephios.plugins.basesignupflows",
+                "ephios.plugins.pages",
+            ),
+            readiness_level("red"),
         ):
             response = self.client.get(reverse("home:home"))
             self.assertRedirects(response, reverse("core:home"))
@@ -83,6 +251,9 @@ class HomeViewTests(TestCase):
             self.assertEqual(stock_home.status_code, 200)
             self.assertNotContains(stock_home, reverse("home:home"))
             self.assertNotContains(stock_home, "Open dashboard")
+            self.assertNotContains(stock_home, "Quick shortcuts")
+            self.assertNotContains(stock_home, "Red readiness")
+            self.assertNotContains(stock_home, "home/readiness.css")
 
     def test_requests_and_results_are_shown_but_email_warnings_are_not(self):
         self.user.email_invalid = True
@@ -100,29 +271,6 @@ class HomeViewTests(TestCase):
         assign_perm("decide_workinghours_for_group", approver, group)
         self.client.force_login(approver)
         self.assertContains(self.client.get(reverse("home:home")), "Confirm results")
-
-    def test_changelog_only_shown_when_pages_enabled_and_page_exists(self):
-        # No changelog page yet -> must not render a 404 link.
-        response = self.client.get(reverse("home:home"))
-        self.assertNotContains(response, "Changelog")
-        self.assertNotContains(response, "/page/changelog/")
-
-        # Create changelog page -> link appears and resolves cleanly.
-        Page.objects.create(title="Changelog", slug="changelog", content="Release notes")
-        response = self.client.get(reverse("home:home"))
-        self.assertContains(response, "Changelog")
-        self.assertContains(response, "/page/changelog/")
-        self.assertEqual(self.client.get("/page/changelog/").status_code, 200)
-
-        # Disable pages plugin -> changelog link disappears again.
-        with enabled_plugins(
-            "ephios.plugins.baseshiftstructures",
-            "ephios.plugins.basesignupflows",
-            "ephios_home",
-        ):
-            response = self.client.get(reverse("home:home"))
-            self.assertNotContains(response, "Changelog")
-            self.assertNotContains(response, "/page/changelog/")
 
     def test_external_homepage_info_renders_on_dashboard_without_self_duplication(self):
         def extra_info(sender, request, **kwargs):
@@ -146,152 +294,6 @@ class HomeViewTests(TestCase):
             )
 
 
-class StockHomepageAndNavTests(TestCase):
-    def setUp(self):
-        self.user = UserProfile.objects.create(email="member@example.test", display_name="Member")
-        self.client.force_login(self.user)
-
-    def test_navbar_links_to_home_dashboard(self):
-        stock_response = self.client.get(reverse("core:home"))
-        self.assertEqual(stock_response.status_code, 200)
-        self.assertContains(stock_response, f'href="{reverse("home:home")}"')
-        self.assertContains(stock_response, "Dashboard")
-
-        dashboard_response = self.client.get(reverse("home:home"))
-        nav_items = [item for item in dashboard_response.context["nav"] if item["url"] == reverse("home:home")]
-        self.assertEqual(len(nav_items), 1)
-        self.assertTrue(nav_items[0]["active"])
-
-    def test_stock_start_page_shows_shortcut_panel_and_readiness_badge(self):
-        # Default white readiness: panel shows shortcut to /home/, no readiness alert.
-        response = self.client.get(reverse("core:home"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Home dashboard")
-        self.assertContains(response, "Open dashboard")
-        self.assertContains(response, f'href="{reverse("home:home")}"')
-        for level in READINESS_LEVELS.values():
-            self.assertNotContains(response, str(level["title"]))
-
-        # Active readiness levels render badge + meaning on both stock / and /home/.
-        for key, meta in READINESS_LEVELS.items():
-            with self.subTest(readiness=key), readiness_level(key):
-                stock_response = self.client.get(reverse("core:home"))
-                self.assertContains(stock_response, str(meta["title"]))
-                self.assertContains(stock_response, str(meta["meaning"]))
-                self.assertContains(stock_response, f'alert-{meta["color"]}')
-                self.assertContains(stock_response, f'text-bg-{meta["color"]}')
-
-                home_response = self.client.get(reverse("home:home"))
-                self.assertContains(home_response, str(meta["title"]))
-                self.assertContains(home_response, str(meta["meaning"]))
-                self.assertContains(home_response, f'alert-{meta["color"]}')
-
-    def test_readiness_preference_defaults_to_white(self):
-        self.assertEqual(
-            global_preferences_registry.manager()["general__readiness_level"],
-            "white",
-        )
-
-
-class PageButtonsTests(TestCase):
-    def setUp(self):
-        self.user = UserProfile.objects.create(email="member@example.test", display_name="Member")
-        self.client.force_login(self.user)
-
-    def test_page_buttons_signal_filtering_sorting_and_rendering(self):
-        def offer_buttons(sender, request, page, **kwargs):
-            if page == "home":
-                return [
-                    {
-                        "label": "Critical Dispatch",
-                        "icon": "fa-bell",
-                        "url": "/dispatch/",
-                        "sort": 20,
-                        "critical": True,
-                        "permission": "core.add_event",
-                    },
-                    {
-                        "label": "Quick Overview",
-                        "icon": "fa-compass",
-                        "url": "/overview/",
-                        "sort": 10,
-                    },
-                    {
-                        "label": "Any Perm Action",
-                        "icon": "fa-wrench",
-                        "url": "/any-perm/",
-                        "sort": 30,
-                        "any_permissions": ["core.add_event", "core.change_event"],
-                    },
-                    {
-                        "label": "Missing Plugin Action",
-                        "icon": "fa-ban",
-                        "url": "/missing/",
-                        "sort": 5,
-                        "plugin": "nonexistent.plugin",
-                    },
-                ]
-            if page == "home_more":
-                return [
-                    {
-                        "label": "Manuals",
-                        "icon": "fa-book",
-                        "url": "/manuals/",
-                        "sort": 15,
-                    }
-                ]
-            return []
-
-        offer_buttons.__module__ = "ephios_home.test_buttons"
-        page_buttons.connect(offer_buttons, dispatch_uid="test.offer_buttons")
-        try:
-            # Without permissions: only unconstrained buttons appear.
-            response = self.client.get(reverse("home:home"))
-            self.assertContains(response, "Quick Overview")
-            self.assertContains(response, "action-button", count=1)
-            self.assertNotContains(response, "Critical Dispatch")
-            self.assertNotContains(response, "Any Perm Action")
-            self.assertNotContains(response, "Missing Plugin Action")
-            self.assertContains(response, "Manuals")
-
-            # Grant core.change_event -> Any Perm Action appears, Critical Dispatch still hidden.
-            assign_perm("core.change_event", self.user)
-            response = self.client.get(reverse("home:home"))
-            self.assertContains(response, "Any Perm Action")
-            self.assertNotContains(response, "Critical Dispatch")
-            self.assertContains(response, "action-button", count=2)
-
-            # Grant core.add_event -> Critical Dispatch appears in sort order with btn-danger.
-            assign_perm("core.add_event", self.user)
-            response = self.client.get(reverse("home:home"))
-            body = response.content.decode()
-            self.assertContains(response, "Critical Dispatch")
-            self.assertContains(response, "btn-danger")
-            self.assertContains(response, "action-button", count=3)
-            self.assertLess(body.index("Quick Overview"), body.index("Critical Dispatch"))
-            self.assertLess(body.index("Critical Dispatch"), body.index("Any Perm Action"))
-
-            # Stock / also shows buttons in its shortcut panel.
-            stock_response = self.client.get(reverse("core:home"))
-            self.assertContains(stock_response, "Quick Overview")
-            self.assertContains(stock_response, "Critical Dispatch")
-            self.assertContains(stock_response, "Manuals")
-        finally:
-            page_buttons.disconnect(dispatch_uid="test.offer_buttons")
-
-    def test_buttons_for_respects_own_entries_and_sort_order(self):
-        request = self.client.get(reverse("home:home")).wsgi_request
-        buttons = buttons_for(
-            request,
-            "custom_page",
-            own=[
-                {"label": "Second", "url": "/2/", "sort": 20},
-                {"label": "First", "url": "/1/", "sort": 10},
-            ],
-        )
-        self.assertEqual([b["label"] for b in buttons], ["First", "Second"])
-
-
 class UpcomingEventsTests(TestCase):
     def setUp(self):
         self.user = UserProfile.objects.create(email="member@example.test", display_name="Member")
@@ -313,27 +315,31 @@ class UpcomingEventsTests(TestCase):
         return event, shift
 
     def test_without_upcoming_events_the_card_stays_empty(self):
-        response = self.client.get(reverse("home:home"))
-        self.assertContains(response, "Upcoming events")
-        self.assertContains(response, "No upcoming events")
-        self.assertNotContains(response, "None yet")
-        self.assertNotContains(response, "View events")
-        self.assertNotContains(response, "aria-label=\"Pagination\"")
+        for url_name in ("core:home", "home:home"):
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertContains(response, "Upcoming events")
+                self.assertContains(response, "No upcoming events")
+                self.assertNotContains(response, 'aria-label="Pagination"')
 
-    def test_an_upcoming_event_shows_its_title_and_location(self):
+    def test_an_upcoming_event_shows_its_title_and_location_on_stock_home_and_dashboard(self):
         event, _ = self.make_event("Rescue drill", starts_in=timedelta(days=1))
         assign_perm("core.view_event", self.user, event)
-        response = self.client.get(reverse("home:home"))
-        self.assertContains(response, "Rescue drill")
-        self.assertContains(response, "Base Depot")
+        for url_name in ("core:home", "home:home"):
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertContains(response, "Rescue drill")
+                self.assertContains(response, "Base Depot")
 
     def test_events_the_user_may_not_see_are_hidden(self):
         self.make_event("Secret briefing", starts_in=timedelta(days=1))
+        self.assertNotContains(self.client.get(reverse("core:home")), "Secret briefing")
         self.assertNotContains(self.client.get(reverse("home:home")), "Secret briefing")
 
     def test_a_global_grant_shows_every_event(self):
         self.make_event("Open to all", starts_in=timedelta(days=1))
         assign_perm("core.view_event", self.user)
+        self.assertContains(self.client.get(reverse("core:home")), "Open to all")
         self.assertContains(self.client.get(reverse("home:home")), "Open to all")
 
     def test_group_membership_decides_event_visibility(self):
@@ -341,11 +347,13 @@ class UpcomingEventsTests(TestCase):
         event, _ = self.make_event("Group only", starts_in=timedelta(days=1))
         group = Group.objects.create(name="Rescue team")
         assign_perm("core.view_event", group, event)
+        self.assertNotContains(self.client.get(reverse("core:home")), "Group only")
         self.assertNotContains(self.client.get(reverse("home:home")), "Group only")
         self.user.groups.add(group)
+        self.assertContains(self.client.get(reverse("core:home")), "Group only")
         self.assertContains(self.client.get(reverse("home:home")), "Group only")
 
-    def test_requested_participations_are_not_offered_for_disposition(self):
+    def test_requested_participations_are_not_offered_for_disposition_on_dashboard(self):
         event, shift = self.make_event("Night search", starts_in=timedelta(days=1))
         other = UserProfile.objects.create(email="maybe@example.test", display_name="Maybe Coming")
         LocalParticipation.objects.create(
@@ -359,17 +367,20 @@ class UpcomingEventsTests(TestCase):
     def test_past_events_are_not_listed(self):
         event, _ = self.make_event("Yesterday drill", starts_in=timedelta(days=-1))
         assign_perm("core.view_event", self.user, event)
+        self.assertNotContains(self.client.get(reverse("core:home")), "Yesterday drill")
         self.assertNotContains(self.client.get(reverse("home:home")), "Yesterday drill")
 
     def test_only_the_soonest_events_are_listed_in_order(self):
         for number in range(5):
             event, _ = self.make_event(f"Drill {number}", starts_in=timedelta(days=5 - number))
             assign_perm("core.view_event", self.user, event)
-        body = self.client.get(reverse("home:home")).content.decode()
-        self.assertNotIn("Drill 0", body)  # furthest away, past the cut-off
-        for number in (1, 2, 3, 4):
-            self.assertIn(f"Drill {number}", body)
-        self.assertLess(body.index("Drill 4"), body.index("Drill 1"))
+        for url_name in ("core:home", "home:home"):
+            with self.subTest(url_name=url_name):
+                body = self.client.get(reverse(url_name)).content.decode()
+                self.assertNotIn("Drill 0", body)  # furthest away, past the cut-off
+                for number in (1, 2, 3, 4):
+                    self.assertIn(f"Drill {number}", body)
+                self.assertLess(body.index("Drill 4"), body.index("Drill 1"))
 
     def test_only_confirmed_participants_are_counted(self):
         event, shift = self.make_event("Night search", starts_in=timedelta(days=1))
@@ -385,3 +396,9 @@ class UpcomingEventsTests(TestCase):
         stats = response.context["upcoming_events"][0].get_signup_stats()
         self.assertEqual(stats.confirmed_count, 1)
         self.assertNotContains(response, "Maybe Coming")
+
+    def test_unrelated_query_parameters_do_not_filter_upcoming_events(self):
+        event, _ = self.make_event("Rescue drill", starts_in=timedelta(days=1))
+        assign_perm("core.view_event", self.user, event)
+        response = self.client.get(f'{reverse("core:home")}?query=unrelated&direction=until')
+        self.assertContains(response, "Rescue drill")

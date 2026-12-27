@@ -1,0 +1,11 @@
+{% if readiness %}
+    <div class="alert alert-{{ readiness.color }} d-flex flex-wrap align-items-center gap-3 mb-3" role="alert">
+        <i class="fas fa-exclamation-circle fa-2x" aria-hidden="true"></i>
+        <div class="flex-grow-1">
+            <h5 class="alert-heading mb-1">
+                <span class="badge text-bg-{{ readiness.color }}">{{ readiness.title }}</span>
+            </h5>
+            {{ readiness.meaning }}
+        </div>
+    </div>
+{% endif %}

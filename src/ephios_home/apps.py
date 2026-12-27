@@ -11,8 +11,8 @@ class PluginApp(PluginConfig):
         name = _("Home Page")
         author = "Laksevåg Røde Kors"
         description = _(
-            "This plugin adds a Home dashboard with readiness level status, "
-            "upcoming events, pending requests, and customizable action shortcuts."
+            "This plugin adds a readiness level banner, upcoming events overview, "
+            "quick shortcuts, and a Home dashboard."
         )
 
     def ready(self):

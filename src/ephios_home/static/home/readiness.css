@@ -1,0 +1,16 @@
+.alert-orange {
+    --bs-alert-color: #653208;
+    --bs-alert-bg: #ffe5d0;
+    --bs-alert-border-color: #fecba1;
+}
+
+[data-bs-theme="dark"] .alert-orange {
+    --bs-alert-color: #feb272;
+    --bs-alert-bg: #331904;
+    --bs-alert-border-color: #984c0c;
+}
+
+.text-bg-orange {
+    color: #fff;
+    background-color: #fd7e14;
+}

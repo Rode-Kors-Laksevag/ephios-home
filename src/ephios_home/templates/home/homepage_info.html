@@ -1,55 +1,12 @@
 {% load i18n %}
 
-<style nonce="{{ request.csp_nonce }}">
-    .alert-orange { --bs-alert-color: #653208; --bs-alert-bg: #ffe5d0; --bs-alert-border-color: #fecba1; }
-    [data-bs-theme="dark"] .alert-orange { --bs-alert-color: #feb272; --bs-alert-bg: #331904; --bs-alert-border-color: #984c0c; }
-    .text-bg-orange { color: #fff; background-color: #fd7e14; }
-</style>
-
-{% if readiness %}
-    <div class="alert alert-{{ readiness.color }} d-flex flex-wrap align-items-center gap-3 mb-3">
-        <i class="fas fa-exclamation-circle fa-2x" aria-hidden="true"></i>
-        <div class="flex-grow-1">
-            <h5 class="alert-heading mb-1">
-                <span class="badge text-bg-{{ readiness.color }}">{{ readiness.title }}</span>
-            </h5>
-            {{ readiness.meaning }}
-        </div>
-    </div>
-{% endif %}
+{% include "home/fragments/readiness_banner.html" %}
 
 <div class="card mb-3">
-    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <span><i class="fas fa-home"></i> {% translate "Home dashboard" %}</span>
-        <a class="btn btn-outline-primary btn-sm" href="{{ dashboard_url }}">
-            <i class="fas fa-th-large"></i> {% translate "Open dashboard" %}
-        </a>
+    <div class="card-header">
+        <i class="fas fa-calendar-day"></i> {% translate "Upcoming events" %}
     </div>
-    {% if action_buttons or more_menu %}
-        <div class="card-body">
-            {% if action_buttons %}
-                <div class="d-flex flex-column flex-lg-row gap-2{% if more_menu %} mb-3{% endif %}">
-                    {% for button in action_buttons %}
-                        <a class="btn {% if button.critical %}btn-danger{% else %}btn-primary{% endif %} flex-lg-fill py-2 text-center action-button"
-                           href="{{ button.url|default:'#' }}">
-                            {% if button.icon %}<i class="fas {{ button.icon }} me-1"></i>{% endif %}
-                            {{ button.label }}
-                        </a>
-                    {% endfor %}
-                </div>
-            {% endif %}
-            {% if more_menu %}
-                <div class="row g-2">
-                    {% for entry in more_menu %}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <a class="btn btn-secondary w-100 h-100 py-2" href="{{ entry.url }}">
-                                {% if entry.icon %}<i class="fas {{ entry.icon }} d-block mb-1"></i>{% endif %}
-                                {{ entry.label }}
-                            </a>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% endif %}
-        </div>
-    {% endif %}
+    {% include "home/fragments/upcoming_events.html" with event_list=upcoming_events %}
 </div>
+
+{% include "home/fragments/shortcuts.html" %}

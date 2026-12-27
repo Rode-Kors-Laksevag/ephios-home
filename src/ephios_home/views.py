@@ -1,15 +1,86 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
+from ephios.core.plugins import get_enabled_plugins
 from ephios.core.signals import HTML_HOMEPAGE_INFO, insert_html
-from ephios.core.views.event import EventListView
+from ephios.core.views.event import EventFilterForm, EventListView
 
-from ephios_home._compat import buttons_for, get_default_more_menu, is_plugin_enabled
 from ephios_home.dynamic_preferences_registry import get_current_readiness
 
 UPCOMING_EVENT_COUNT = 4
+
+
+def get_upcoming_events(request, limit=UPCOMING_EVENT_COUNT):
+    """Return the next upcoming events visible to ``request.user``."""
+    event_list_view = EventListView(request=request)
+    event_list_view.filter_form = EventFilterForm(data=None, request=request)
+    return event_list_view.get_queryset()[:limit]
+
+
+def get_shortcuts(request):
+    """Build quick shortcut links from stock enabled plugins and user permissions."""
+    enabled = {plugin.module for plugin in get_enabled_plugins()}
+    user = request.user
+    shortcuts = [
+        {
+            "label": _("Events"),
+            "icon": "fa-calendar-alt",
+            "url": reverse("core:event_list"),
+        },
+        {
+            "label": _("Working hours"),
+            "icon": "fa-clock",
+            "url": reverse("core:workinghours_own"),
+        },
+    ]
+    if user.has_perm("core.view_userprofile"):
+        shortcuts.append(
+            {
+                "label": _("Users"),
+                "icon": "fa-users",
+                "url": reverse("core:userprofile_list"),
+            }
+        )
+    if user.has_perm("auth.view_group"):
+        shortcuts.append(
+            {
+                "label": _("Groups"),
+                "icon": "fa-user-friends",
+                "url": reverse("core:group_list"),
+            }
+        )
+    if "ephios.plugins.files" in enabled and user.has_perm("files.add_document"):
+        shortcuts.append(
+            {
+                "label": _("Files"),
+                "icon": "fa-file-alt",
+                "url": reverse("files:document_list"),
+            }
+        )
+    if "ephios.plugins.pages" in enabled:
+        from ephios.plugins.pages.models import Page
+
+        if Page.objects.filter(slug="changelog").exists():
+            shortcuts.append(
+                {
+                    "label": _("Changelog"),
+                    "icon": "fa-clipboard-list",
+                    "url": reverse("pages:page_detail", kwargs={"slug": "changelog"}),
+                }
+            )
+    if user.is_staff:
+        shortcuts.append(
+            {
+                "label": _("Settings"),
+                "icon": "fa-cogs",
+                "url": reverse("core:settings_instance"),
+            }
+        )
+    return shortcuts
 
 
 class HomeView(LoginRequiredMixin, TemplateView):
@@ -18,22 +89,21 @@ class HomeView(LoginRequiredMixin, TemplateView):
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return self.handle_no_permission()
-        if not is_plugin_enabled():
+        if not any(plugin.module == "ephios_home" for plugin in get_enabled_plugins()):
             return redirect("core:home")
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        self.request._ephios_home_view = True
         context = super().get_context_data(**kwargs)
-        events = EventListView(request=self.request).get_queryset()
-        context["upcoming_events"] = events[:UPCOMING_EVENT_COUNT]
-        context["action_buttons"] = buttons_for(self.request, "home")
-        context["more_menu"] = buttons_for(self.request, "home_more", get_default_more_menu())
+        context["upcoming_events"] = get_upcoming_events(self.request)
+        context["shortcuts"] = get_shortcuts(self.request)
         context["readiness"] = get_current_readiness()
         homepage_fragments = [
             html
-            for __, html in insert_html.send(sender=HTML_HOMEPAGE_INFO, request=self.request)
-            if html and html.strip()
+            for receiver, html in insert_html.send(
+                sender=HTML_HOMEPAGE_INFO, request=self.request
+            )
+            if receiver.__module__ != "ephios_home.signals" and html and html.strip()
         ]
         context["homepage_info"] = mark_safe("\n".join(homepage_fragments))
         return context

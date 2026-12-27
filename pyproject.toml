@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ephios-home"
 version = "0.1.0"
-description = "Home dashboard plugin for ephios with readiness level status, upcoming events, and customizable action shortcuts."
+description = "Home page plugin for ephios with readiness level status, upcoming events, quick shortcuts, and a dashboard view."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"

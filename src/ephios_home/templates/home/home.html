@@ -18,30 +18,9 @@
         {% cache 900 eventtype_colors_css %}
             {% eventtype_colors %}
         {% endcache %}
-        .alert-orange { --bs-alert-color: #653208; --bs-alert-bg: #ffe5d0; --bs-alert-border-color: #fecba1; }
-        [data-bs-theme="dark"] .alert-orange { --bs-alert-color: #feb272; --bs-alert-bg: #331904; --bs-alert-border-color: #984c0c; }
     </style>
 
-    {% if action_buttons %}
-        <div class="d-flex flex-column flex-lg-row gap-2 pb-1 mb-3">
-            {% for button in action_buttons %}
-                <a class="btn {% if button.critical %}btn-danger{% else %}btn-primary{% endif %} btn-lg flex-lg-fill py-2 text-center action-button" href="{{ button.url|default:'#' }}">
-                    {% if button.icon %}<i class="fas {{ button.icon }} d-block mb-2 fa-2x"></i>{% endif %}
-                    {{ button.label }}
-                </a>
-            {% endfor %}
-        </div>
-    {% endif %}
-
-    {% if readiness %}
-        <div class="alert alert-{{ readiness.color }} d-flex flex-wrap align-items-center gap-3">
-            <i class="fas fa-exclamation-circle fa-2x" aria-hidden="true"></i>
-            <div class="flex-grow-1">
-                <h5 class="alert-heading">{{ readiness.title }}</h5>
-                {{ readiness.meaning }}
-            </div>
-        </div>
-    {% endif %}
+    {% include "home/fragments/readiness_banner.html" %}
 
     <div class="row g-3 mb-3">
         {% if homepage_info %}
@@ -62,23 +41,5 @@
     {% include "core/fragments/approve_consequences.html" %}
     {% include "core/fragments/pending_consequences.html" %}
 
-    {% if more_menu %}
-        <div class="card mb-3">
-            <div class="card-header">
-                <i class="fas fa-bars"></i> {% translate "More" %}
-            </div>
-            <div class="card-body">
-                <div class="row g-2">
-                    {% for entry in more_menu %}
-                        <div class="col-6 col-md-4 col-lg-2">
-                            <a class="btn btn-secondary w-100 h-100 py-3" href="{{ entry.url }}">
-                                {% if entry.icon %}<i class="fas {{ entry.icon }} d-block mb-1"></i>{% endif %}
-                                {{ entry.label }}
-                            </a>
-                        </div>
-                    {% endfor %}
-                </div>
-            </div>
-        </div>
-    {% endif %}
+    {% include "home/fragments/shortcuts.html" %}
 {% endblock %}
