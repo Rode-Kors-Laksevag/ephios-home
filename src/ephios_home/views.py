@@ -5,13 +5,27 @@ from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
+from ephios.core.context import NAV_USERPROFILE_KEY
 from ephios.core.plugins import get_enabled_plugins
-from ephios.core.signals import HTML_HOMEPAGE_INFO, insert_html
+from ephios.core.signals import HTML_HOMEPAGE_INFO, insert_html, nav_link
 from ephios.core.views.event import EventFilterForm, EventListView
 
 from ephios_home.dynamic_preferences_registry import get_current_readiness
 
 UPCOMING_EVENT_COUNT = 4
+PLUGIN_SHORTCUT_ICONS = (
+    ("/vehicles/", "fa-car"),
+    ("/map/", "fa-map-marked-alt"),
+    ("/depot/", "fa-warehouse"),
+    ("/equipment/", "fa-toolbox"),
+    ("/packing-lists/", "fa-clipboard-list"),
+    ("/deviations/", "fa-exclamation-triangle"),
+    ("/news/", "fa-newspaper"),
+    ("/procedures/", "fa-book"),
+    ("/content/documents/", "fa-folder-open"),
+    ("/files/", "fa-file-alt"),
+    ("/forms/", "fa-wpforms"),
+)
 
 
 def get_upcoming_events(request, limit=UPCOMING_EVENT_COUNT):
@@ -72,6 +86,22 @@ def get_shortcuts(request):
                     "url": reverse("pages:page_detail", kwargs={"slug": "changelog"}),
                 }
             )
+    seen_urls = {str(item["url"]) for item in shortcuts}
+    for receiver, items in nav_link.send(None, request=request):
+        if receiver.__module__.startswith(("ephios.core.", "ephios.plugins.", "ephios_home.")):
+            continue
+        for item in items:
+            if item.get("group") == NAV_USERPROFILE_KEY:
+                continue
+            url = str(item.get("url") or "")
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            icon = next(
+                (fa for prefix, fa in PLUGIN_SHORTCUT_ICONS if url.startswith(prefix)),
+                "fa-puzzle-piece",
+            )
+            shortcuts.append({"label": item["label"], "icon": icon, "url": url})
     if user.is_staff:
         shortcuts.append(
             {

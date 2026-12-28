@@ -214,6 +214,41 @@ class StockHomepageIntegrationTests(TestCase):
                 self.assertNotContains(response, "Changelog")
                 self.assertNotContains(response, "/page/changelog/")
 
+    def test_shortcuts_include_external_plugin_nav_links_without_userprofile_entries(self):
+        from ephios.core.context import NAV_USERPROFILE_KEY
+        from ephios.core.signals import nav_link
+
+        def external_nav(sender, request, **kwargs):
+            return [
+                {"label": "Vehicles", "url": "/vehicles/", "active": False},
+                {
+                    "label": "My profile tool",
+                    "url": "/profile-tool/",
+                    "group": NAV_USERPROFILE_KEY,
+                    "active": False,
+                },
+            ]
+
+        external_nav.__module__ = "ephios_home.test_external_nav"
+        nav_link.connect(external_nav, dispatch_uid="test.external_nav_shortcut")
+        try:
+            # Pretend receiver belongs to a third-party plugin by calling get_shortcuts directly
+            # with a patched module name that starts outside ephios_home/ephios.core/ephios.plugins.
+            from unittest.mock import patch
+
+            external_nav.__module__ = "ephios_thirdparty.signals"
+            with patch(
+                "ephios.core.plugins.is_receiver_path_enabled",
+                side_effect=lambda mod: mod.startswith(("ephios.", "ephios_home", "ephios_thirdparty")),
+            ):
+                response = self.client.get(reverse("home:home"))
+            shortcut_urls = [s["url"] for s in response.context["shortcuts"]]
+            self.assertIn("/vehicles/", shortcut_urls)
+            self.assertNotIn("/profile-tool/", shortcut_urls)
+            self.assertContains(response, "fa-car")
+        finally:
+            nav_link.disconnect(dispatch_uid="test.external_nav_shortcut")
+
 
 class HomeViewTests(TestCase):
     def setUp(self):
