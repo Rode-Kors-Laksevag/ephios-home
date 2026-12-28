@@ -1,22 +1,17 @@
 {% load i18n %}
 
-{% if shortcuts %}
+{% if more_menu %}
     <div class="card mb-3">
-        <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
-            <span><i class="fas fa-compass"></i> {% translate "Quick shortcuts" %}</span>
-            {% if dashboard_url %}
-                <a class="btn btn-outline-primary btn-sm" href="{{ dashboard_url }}">
-                    <i class="fas fa-th-large"></i> {% translate "Open dashboard" %}
-                </a>
-            {% endif %}
+        <div class="card-header">
+            <i class="fas fa-bars"></i> {% translate "More" %}
         </div>
         <div class="card-body">
             <div class="row g-2">
-                {% for shortcut in shortcuts %}
-                    <div class="col-6 col-md-4 col-lg-3">
-                        <a class="btn btn-secondary w-100 h-100 py-3" href="{{ shortcut.url }}">
-                            {% if shortcut.icon %}<i class="fas {{ shortcut.icon }} d-block mb-1" aria-hidden="true"></i>{% endif %}
-                            {{ shortcut.label }}
+                {% for entry in more_menu %}
+                    <div class="col-6 col-md-4 col-lg-2">
+                        <a class="btn btn-secondary w-100 h-100 py-3" href="{{ entry.url }}">
+                            {% if entry.icon %}<i class="fas {{ entry.icon }} d-block mb-1" aria-hidden="true"></i>{% endif %}
+                            {{ entry.label }}
                         </a>
                     </div>
                 {% endfor %}

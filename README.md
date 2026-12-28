@@ -1,22 +1,17 @@
 # ephios-home
 
-A standalone Home page plugin for [ephios](https://github.com/ephios-dev/ephios), built exclusively with stock `ephios >= 0.27` APIs.
+A standalone Dashboard plugin for [ephios](https://github.com/ephios-dev/ephios), built exclusively with stock `ephios >= 0.27` APIs.
 
 ## Features
 
-- **Stock `/` Start Page Integration (`HTML_HOMEPAGE_INFO` + `HTML_HEAD`)**:
-  - Configurable **Readiness level** alert banner (`white`, `green`, `yellow`, `orange`, `red`) managed under **Settings -> General** via `django-dynamic-preferences` (`general__readiness_level`).
-  - Static readiness stylesheet (`static/home/readiness.css`) loaded via stock `insert_html` (`HTML_HEAD`) with full light/dark mode support.
-  - **Upcoming events** card displaying the next 4 upcoming events visible to the current user (respecting object and group permissions, with signup statistics).
-  - **Quick shortcuts** panel built from stock `get_enabled_plugins()` and `request.user.has_perm(...)` (Events, Working hours, and conditionally Users, Groups, Files, Settings, plus a Changelog link only when `ephios.plugins.pages` is enabled and a `changelog` page exists).
-- **Standalone Home Dashboard (`/home/`)**:
-  - Dedicated overview page (`home:home`) linked from the main navbar (`nav_link`) and from the quick shortcuts header on `/`.
-  - Displays the readiness banner, upcoming events card, pending requests and consequence approval widgets, quick shortcuts, and `HTML_HOMEPAGE_INFO` fragments from other enabled plugins.
+- **Dedicated Dashboard (`/dashboard/`)**:
+  - Linked from the main navbar as **Dashboard** (`nav_link`) without overriding stock ephios's `/` start page.
+  - Displays the active **Readiness level** alert banner (`white`, `green`, `yellow`, `orange`, `red`), `HTML_HOMEPAGE_INFO` widgets from other enabled plugins (such as Important news from `ephios-content`) side-by-side with the **Upcoming events** card (next 4 events visible to the current user), pending requests / consequence confirmation widgets, and a clean **More** card linking enabled external plugins (plus `Changelog` when `ephios.plugins.pages` is enabled and a `changelog` page exists).
   - Automatically hidden and redirected to `/` when disabled under **Settings -> General -> Enabled plugins**.
+- **Clean Stock `/` Integration (`HTML_HOMEPAGE_INFO` + `HTML_HEAD`)**:
+  - Injects only the active **Readiness level** banner on stock `/` when readiness is elevated (leaving stock `/` uncluttered), plus the light/dark readiness stylesheet (`static/home/readiness.css`) via `HTML_HEAD`.
 
 ## Installation
-
-Install the package into your ephios environment:
 
 ```bash
 pip install ephios-home
@@ -36,11 +31,6 @@ Under **Settings -> General**, administrators can set the **Readiness level** pr
 - **Orange readiness**: Advance notice to crew and active preparatory measures, consider calling in some or all crew to deploy quickly.
 - **Red readiness**: Crew deployed on readiness duty.
 
-## Compatibility
-
-- Built and tested against pure stock `ephios==0.27.1`
-- Python `>=3.11`
-
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+MIT

@@ -8,7 +8,6 @@ from django.utils.translation import gettext_lazy as _
 from ephios.core.signals import HTML_HEAD, HTML_HOMEPAGE_INFO, insert_html, nav_link
 
 from ephios_home.dynamic_preferences_registry import get_current_readiness
-from ephios_home.views import get_shortcuts, get_upcoming_events
 
 
 @receiver(nav_link, dispatch_uid="ephios_home.signals.nav_link")
@@ -18,7 +17,7 @@ def add_nav_link(sender, request, **kwargs):
     return [
         {
             "label": _("Dashboard"),
-            "url": reverse("home:home"),
+            "url": reverse("home:dashboard"),
             "active": bool(
                 request.resolver_match and request.resolver_match.app_name == "home"
             ),
@@ -46,15 +45,13 @@ def render_head(sender, request, **kwargs):
 def render_homepage_info(sender, request, **kwargs):
     if not request.user.is_authenticated:
         return ""
-    if request.resolver_match and request.resolver_match.view_name == "home:home":
+    if request.resolver_match and request.resolver_match.view_name == "home:dashboard":
+        return ""
+    readiness = get_current_readiness()
+    if readiness is None:
         return ""
     return render_to_string(
         "home/homepage_info.html",
-        {
-            "readiness": get_current_readiness(),
-            "upcoming_events": get_upcoming_events(request),
-            "shortcuts": get_shortcuts(request),
-            "dashboard_url": reverse("home:home"),
-        },
+        {"readiness": readiness},
         request=request,
     )

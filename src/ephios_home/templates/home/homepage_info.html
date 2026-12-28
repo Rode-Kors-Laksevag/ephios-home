@@ -1,12 +1,1 @@
-{% load i18n %}
-
 {% include "home/fragments/readiness_banner.html" %}
-
-<div class="card mb-3">
-    <div class="card-header">
-        <i class="fas fa-calendar-day"></i> {% translate "Upcoming events" %}
-    </div>
-    {% include "home/fragments/upcoming_events.html" with event_list=upcoming_events %}
-</div>
-
-{% include "home/fragments/shortcuts.html" %}

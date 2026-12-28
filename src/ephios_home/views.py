@@ -35,58 +35,12 @@ def get_upcoming_events(request, limit=UPCOMING_EVENT_COUNT):
     return event_list_view.get_queryset()[:limit]
 
 
-def get_shortcuts(request):
-    """Build quick shortcut links from stock enabled plugins and user permissions."""
+def get_more_links(request):
+    """Build More menu tiles from enabled external plugins and optional Changelog page."""
     enabled = {plugin.module for plugin in get_enabled_plugins()}
-    user = request.user
-    shortcuts = [
-        {
-            "label": _("Events"),
-            "icon": "fa-calendar-alt",
-            "url": reverse("core:event_list"),
-        },
-        {
-            "label": _("Working hours"),
-            "icon": "fa-clock",
-            "url": reverse("core:workinghours_own"),
-        },
-    ]
-    if user.has_perm("core.view_userprofile"):
-        shortcuts.append(
-            {
-                "label": _("Users"),
-                "icon": "fa-users",
-                "url": reverse("core:userprofile_list"),
-            }
-        )
-    if user.has_perm("auth.view_group"):
-        shortcuts.append(
-            {
-                "label": _("Groups"),
-                "icon": "fa-user-friends",
-                "url": reverse("core:group_list"),
-            }
-        )
-    if "ephios.plugins.files" in enabled and user.has_perm("files.add_document"):
-        shortcuts.append(
-            {
-                "label": _("Files"),
-                "icon": "fa-file-alt",
-                "url": reverse("files:document_list"),
-            }
-        )
-    if "ephios.plugins.pages" in enabled:
-        from ephios.plugins.pages.models import Page
+    items_out = []
+    seen_urls = set()
 
-        if Page.objects.filter(slug="changelog").exists():
-            shortcuts.append(
-                {
-                    "label": _("Changelog"),
-                    "icon": "fa-clipboard-list",
-                    "url": reverse("pages:page_detail", kwargs={"slug": "changelog"}),
-                }
-            )
-    seen_urls = {str(item["url"]) for item in shortcuts}
     for receiver, items in nav_link.send(None, request=request):
         if receiver.__module__.startswith(("ephios.core.", "ephios.plugins.", "ephios_home.")):
             continue
@@ -101,16 +55,22 @@ def get_shortcuts(request):
                 (fa for prefix, fa in PLUGIN_SHORTCUT_ICONS if url.startswith(prefix)),
                 "fa-puzzle-piece",
             )
-            shortcuts.append({"label": item["label"], "icon": icon, "url": url})
-    if user.is_staff:
-        shortcuts.append(
-            {
-                "label": _("Settings"),
-                "icon": "fa-cogs",
-                "url": reverse("core:settings_instance"),
-            }
-        )
-    return shortcuts
+            items_out.append({"label": item["label"], "icon": icon, "url": url})
+
+    if "ephios.plugins.pages" in enabled:
+        from ephios.plugins.pages.models import Page
+
+        if Page.objects.filter(slug="changelog").exists():
+            changelog_url = reverse("pages:page_detail", kwargs={"slug": "changelog"})
+            if changelog_url not in seen_urls:
+                items_out.append(
+                    {
+                        "label": _("Changelog"),
+                        "icon": "fa-clipboard-list",
+                        "url": changelog_url,
+                    }
+                )
+    return items_out
 
 
 class HomeView(LoginRequiredMixin, TemplateView):
@@ -126,7 +86,7 @@ class HomeView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["upcoming_events"] = get_upcoming_events(self.request)
-        context["shortcuts"] = get_shortcuts(self.request)
+        context["more_menu"] = get_more_links(self.request)
         context["readiness"] = get_current_readiness()
         homepage_fragments = [
             html
